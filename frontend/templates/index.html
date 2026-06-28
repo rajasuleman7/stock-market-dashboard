@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StockPulse — Real-Time Market Dashboard</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <!-- Candlestick charts -->
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <!-- WebSocket client -->
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body>
+
+<div id="toast-container" class="toast-container"></div>
+
+<!-- ── Trade Modal ────────────────────────────────── -->
+<div id="modal-overlay" class="modal-overlay">
+  <div class="modal">
+    <div id="modal-title" class="modal-title">Buy AAPL</div>
+    <div class="form-row">
+      <label class="form-label">Symbol</label>
+      <input id="trade-sym-input" class="form-input" value="AAPL" />
+    </div>
+    <div class="form-row">
+      <label class="form-label">Shares</label>
+      <input id="trade-shares" class="form-input" type="number" min="0.0001" step="0.01" placeholder="e.g. 10" />
+    </div>
+    <div class="form-row">
+      <label class="form-label">Price per share ($)</label>
+      <input id="trade-price" class="form-input" type="number" step="0.01" placeholder="Current market price" />
+    </div>
+    <div class="modal-footer">
+      <button id="modal-cancel"  class="btn btn-ghost">Cancel</button>
+      <button id="modal-confirm" class="btn btn-green">BUY</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── App Shell ──────────────────────────────────── -->
+<div class="app">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="logo">📈 <span>StockPulse</span></div>
+
+    <nav class="nav-section">
+      <div class="nav-label">Main</div>
+      <div class="nav-item" data-view="dashboard">
+        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M0 1.5A1.5 1.5 0 0 1 1.5 0h3A1.5 1.5 0 0 1 6 1.5V6a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 0 6V1.5Zm10 0A1.5 1.5 0 0 1 11.5 0h3A1.5 1.5 0 0 1 16 1.5V6a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 10 6V1.5ZM0 10a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 6 10v4.5A1.5 1.5 0 0 1 4.5 16h-3A1.5 1.5 0 0 1 0 14.5V10Zm10 0a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 16 10v4.5a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 10 14.5V10Z"/></svg>
+        <span>Dashboard</span>
+      </div>
+      <div class="nav-item" data-view="chart">
+        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M0 0h1v15h15v1H0V0Zm14.817 3.113a.5.5 0 0 1 .07.704l-4.5 5.5a.5.5 0 0 1-.74.037L7.06 6.767l-3.656 5.027a.5.5 0 0 1-.808-.588l4-5.5a.5.5 0 0 1 .758-.06l2.609 2.61 4.15-5.073a.5.5 0 0 1 .704-.07Z"/></svg>
+        <span>Chart</span>
+      </div>
+      <div class="nav-item" data-view="market">
+        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M5 10.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5Zm0-2a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5Zm0-2a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5Zm0-2a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5Z"/><path d="M3 0h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2Zm0 1a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H3Z"/></svg>
+        <span>Markets</span>
+      </div>
+      <div class="nav-item" data-view="portfolio">
+        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M0 1.5A1.5 1.5 0 0 1 1.5 0h13A1.5 1.5 0 0 1 16 1.5V3a1.5 1.5 0 0 1-1.5 1.5H14v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4.5h-.5A1.5 1.5 0 0 1 0 3V1.5ZM1.5 1a.5.5 0 0 0-.5.5V3a.5.5 0 0 0 .5.5h13A.5.5 0 0 0 15 3V1.5a.5.5 0 0 0-.5-.5h-13ZM13 4.5H3V13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4.5Z"/></svg>
+        <span>Portfolio</span>
+      </div>
+      <div class="nav-item" data-view="alerts">
+        <svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 16a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Zm.995-14.901a1 1 0 1 0-1.99 0A5.002 5.002 0 0 0 3 6c0 1.098-.5 6-2 7h14c-1.5-1-2-5.902-2-7 0-2.42-1.72-4.44-4.005-4.901Z"/></svg>
+        <span>Alerts</span>
+      </div>
+    </nav>
+
+    <div class="nav-label" style="padding:12px 16px 6px;font-size:11px;color:var(--text-dim)">WATCHLIST</div>
+    <div id="sidebar-watchlist" class="sidebar-watchlist">
+      <div style="padding:12px 16px;color:var(--text-muted);font-size:12px">Loading…</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+
+    <!-- Ticker tape -->
+    <div class="ticker-wrap">
+      <div id="ticker-tape" class="ticker-tape">
+        <div class="ticker-item" style="color:var(--text-muted)">Loading market data…</div>
+      </div>
+    </div>
+
+    <!-- Topbar -->
+    <div class="topbar">
+      <div class="search-box">
+        <span class="icon">🔍</span>
+        <input id="search-input" placeholder="Search symbol or company…" autocomplete="off" />
+        <div id="search-results" class="search-results"></div>
+      </div>
+      <div class="topbar-status">
+        <div class="live-dot"></div>
+        <span id="ws-status" style="color:var(--yellow)">CONNECTING</span>
+        <span id="last-update" style="margin-left:12px"></span>
+      </div>
+    </div>
+
+    <!-- Content -->
+    <div class="content">
+
+      <!-- ── DASHBOARD ──────────────────────────────── -->
+      <div id="view-dashboard" class="view active">
+        <div class="dash-grid">
+          <div class="card stat-card">
+            <div class="card-title">NASDAQ Composite</div>
+            <div class="stat-val" id="idx-nasdaq">—</div>
+            <div class="stat-sub">Live index level</div>
+          </div>
+          <div class="card stat-card">
+            <div class="card-title">Most Active</div>
+            <div class="stat-val" id="most-active">—</div>
+            <div class="stat-sub">By volume today</div>
+          </div>
+          <div class="card stat-card">
+            <div class="card-title">Top Gainer</div>
+            <div class="stat-val pos" id="top-gainer">—</div>
+            <div class="stat-sub" id="top-gainer-sub"></div>
+          </div>
+          <div class="card stat-card">
+            <div class="card-title">Top Loser</div>
+            <div class="stat-val neg" id="top-loser">—</div>
+            <div class="stat-sub" id="top-loser-sub"></div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div class="card">
+            <div class="card-title">Market Movers</div>
+            <table class="market-table" id="dash-movers">
+              <thead><tr><th>Symbol</th><th>Price</th><th>Change</th><th>%</th></tr></thead>
+              <tbody id="dash-movers-body"></tbody>
+            </table>
+          </div>
+          <div class="card">
+            <div class="card-title">Portfolio Snapshot</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
+              <div><div id="dash-port-val" style="font-size:20px;font-weight:700">—</div><div style="color:var(--text-muted);font-size:11px">Total Value</div></div>
+              <div><div id="dash-port-pnl" style="font-size:20px;font-weight:700">—</div><div style="color:var(--text-muted);font-size:11px">Total P&L</div></div>
+            </div>
+            <button class="btn btn-primary" style="width:100%" onclick="showView('portfolio')">View Full Portfolio →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── CHART ──────────────────────────────────── -->
+      <div id="view-chart" class="view">
+        <div class="card" style="margin-bottom:16px">
+          <div class="chart-header">
+            <div>
+              <div style="display:flex;align-items:baseline;gap:10px">
+                <div id="chart-symbol" class="chart-symbol">AAPL</div>
+                <div id="chart-name" style="color:var(--text-muted);font-size:13px">Apple Inc.</div>
+              </div>
+              <div style="display:flex;align-items:baseline;gap:10px;margin-top:4px">
+                <div id="chart-price" class="chart-price">—</div>
+                <div id="chart-change" class="chart-change">—</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px">
+              <div class="period-btns">
+                <button class="period-btn" data-period="1mo">1M</button>
+                <button class="period-btn active" data-period="3mo">3M</button>
+                <button class="period-btn" data-period="6mo">6M</button>
+                <button class="period-btn" data-period="1y">1Y</button>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button id="btn-buy"  class="btn btn-green">▲ Buy</button>
+                <button id="btn-sell" class="btn btn-red">▼ Sell</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:24px;margin-bottom:16px;font-size:12px">
+            <div><span style="color:var(--text-muted)">High </span><span id="stat-high">—</span></div>
+            <div><span style="color:var(--text-muted)">Low </span><span id="stat-low">—</span></div>
+            <div><span style="color:var(--text-muted)">Volume </span><span id="stat-vol">—</span></div>
+            <div><span style="color:var(--text-muted)">Mkt Cap </span><span id="stat-mcap">—</span></div>
+            <div style="margin-left:auto;display:flex;gap:12px;align-items:center">
+              <span style="color:var(--blue)">— SMA 20</span>
+              <span style="color:var(--yellow)">— SMA 50</span>
+            </div>
+          </div>
+
+          <div id="main-chart"></div>
+          <div style="margin-top:8px;font-size:11px;color:var(--text-muted)">RSI (14)</div>
+          <div id="rsi-chart"></div>
+        </div>
+        <div style="font-size:11px;color:var(--text-dim);text-align:center" id="trade-symbol"></div>
+      </div>
+
+      <!-- ── MARKETS ─────────────────────────────────── -->
+      <div id="view-market" class="view">
+        <div class="card">
+          <div class="card-title">All Markets</div>
+          <table class="market-table">
+            <thead>
+              <tr>
+                <th>Symbol</th><th>Company</th><th>Price</th>
+                <th>Change</th><th>% Change</th><th>Volume</th><th>Mkt Cap</th>
+              </tr>
+            </thead>
+            <tbody id="market-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ── PORTFOLIO ───────────────────────────────── -->
+      <div id="view-portfolio" class="view">
+        <div class="portfolio-summary">
+          <div class="card p-card">
+            <div id="port-value" class="p-val">—</div>
+            <div class="p-lbl">Total Portfolio Value</div>
+          </div>
+          <div class="card p-card">
+            <div id="port-cost" class="p-val">—</div>
+            <div class="p-lbl">Total Cost Basis</div>
+          </div>
+          <div class="card p-card">
+            <div id="port-pnl" class="p-val">—</div>
+            <div class="p-lbl">Unrealised P&L</div>
+          </div>
+          <div class="card p-card">
+            <div id="port-pct" class="p-val">—</div>
+            <div class="p-lbl">Return %</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Holdings</div>
+          <div id="holdings-list"></div>
+        </div>
+      </div>
+
+      <!-- ── ALERTS ─────────────────────────────────── -->
+      <div id="view-alerts" class="view">
+        <div class="card" style="max-width:480px">
+          <div class="card-title">Set Price Alert</div>
+          <div class="form-row">
+            <label class="form-label">Symbol</label>
+            <input id="alert-symbol" class="form-input" placeholder="e.g. AAPL" />
+          </div>
+          <div class="form-row">
+            <label class="form-label">Alert When Price Is</label>
+            <select id="alert-type" class="form-input">
+              <option value="ABOVE">Above target</option>
+              <option value="BELOW">Below target</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="form-label">Target Price ($)</label>
+            <input id="alert-target" class="form-input" type="number" step="0.01" placeholder="e.g. 200.00" />
+          </div>
+          <button id="btn-set-alert" class="btn btn-primary" style="width:100%">Set Alert</button>
+          <div style="margin-top:16px;color:var(--text-muted);font-size:12px">
+            Alerts fire in real-time when the live price crosses your target. You'll see a notification on screen.
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<script src="/static/js/app.js"></script>
+<script>
+  // Populate dashboard stats after market data loads
+  setTimeout(async () => {
+    const quotes = Object.values(allQuotes);
+    if (!quotes.length) return;
+
+    const sorted = [...quotes].sort((a,b) => b.change_pct - a.change_pct);
+    const gainer = sorted[0], loser = sorted[sorted.length-1];
+    const byVol  = [...quotes].sort((a,b) => b.volume - a.volume)[0];
+
+    document.getElementById('top-gainer').textContent     = gainer?.symbol || '—';
+    document.getElementById('top-gainer-sub').textContent = `+${gainer?.change_pct?.toFixed(2)}%`;
+    document.getElementById('top-loser').textContent      = loser?.symbol  || '—';
+    document.getElementById('top-loser-sub').textContent  = `${loser?.change_pct?.toFixed(2)}%`;
+    document.getElementById('most-active').textContent    = byVol?.symbol  || '—';
+
+    // Dashboard movers table
+    const tbody = document.getElementById('dash-movers-body');
+    tbody.innerHTML = sorted.map(q => `
+      <tr onclick="selectSymbol('${q.symbol}')">
+        <td class="sym-cell">${q.symbol}</td>
+        <td>$${q.price.toFixed(2)}</td>
+        <td class="${q.change>=0?'pos':'neg'}">${q.change>=0?'+':''}${q.change.toFixed(2)}</td>
+        <td class="${q.change_pct>=0?'pos':'neg'}">${q.change_pct>=0?'+':''}${q.change_pct.toFixed(2)}%</td>
+      </tr>`).join('');
+
+    // Portfolio snapshot on dashboard
+    const port = await fetchJSON('/api/portfolio');
+    if (port) {
+      document.getElementById('dash-port-val').textContent = `$${port.total_value.toLocaleString('en-US',{minimumFractionDigits:2})}`;
+      document.getElementById('dash-port-pnl').className   = port.total_pnl >= 0 ? 'pos' : 'neg';
+      document.getElementById('dash-port-pnl').textContent = `${port.total_pnl >= 0 ? '+' : ''}$${port.total_pnl.toFixed(2)}`;
+    }
+
+    // Seed watchlist if empty
+    const wl = await fetchJSON('/api/watchlist');
+    if (!wl || !wl.length) {
+      for (const sym of ['AAPL','TSLA','NVDA','MSFT']) {
+        await fetch('/api/watchlist', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:sym})});
+      }
+      loadWatchlist();
+    }
+  }, 2000);
+</script>
+
+</body>
+</html>
